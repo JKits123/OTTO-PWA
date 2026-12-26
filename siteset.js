@@ -101,47 +101,130 @@ function sitesetReady(o){
   return o.width > 0 && o.height > 0;
 }
 
-/* Scenario drawing: side view (up/down) or view from above (left/right), with the thing being avoided. */
-function sitesetDrawing(o, m){
-  const flatDir = o.dir === "left" || o.dir === "right";
-  const rise = o.dir === "down" || o.dir === "right" ? -1 : 1;
-  const rad = o.angle*Math.PI/180;
-  const dy = 70, dx = dy/Math.tan(rad);
-  const y0 = rise > 0 ? 120 : 50, y1 = y0 - rise*dy;
-  const x0 = 20, x1 = 110, x2 = x1 + dx, x3 = 310;
-  const obstacleY = rise > 0 ? 126 : 20;
-  const obstacle = flatDir ? "column / mezz post" : rise > 0 ? "beam / mezz steel below" : "beam / mezz steel above";
-  const tick = (x,y,label) => `<circle cx="${x}" cy="${y}" r="5" fill="#fff" stroke="#b91c1c" stroke-width="2"/>
-    <text x="${x - 20}" y="${y + (rise > 0 ? -12 : 22)}" font-size="11" font-weight="700" fill="#b91c1c" text-anchor="middle">${label}</text>`;
-  return `<svg viewBox="0 0 330 180" class="offset-diagram" role="img" aria-label="Set ${o.dir}: two cuts ${Math.round(m.marks)} mm apart">
-    <rect x="${x2 + 20}" y="${obstacleY}" width="115" height="28" fill="#e2e8f0" stroke="#64748b"/>
-    <text x="${x2 + 77}" y="${obstacleY + 17}" font-size="9" fill="#334155" text-anchor="middle">${obstacle}</text>
-    <polyline points="${x0},${y0} ${x1},${y0} ${x2.toFixed(1)},${y1} ${x3},${y1}" fill="none" stroke="#16a34a" stroke-width="12" stroke-linejoin="round"/>
-    ${tick(x1, y0, "CUT 1")}${tick(x2.toFixed(1), y1, "CUT 2")}
-    <text x="165" y="174" font-size="11" fill="#0f172a" text-anchor="middle">${flatDir ? "View from above" : "Side view"} · moves ${fmtSmart(m.R)} mm ${o.dir}</text>
-  </svg>`;
+/* 3D pictures (not to scale). World axes: s along the run, up, depth (into the page = your LEFT
+   looking along the run). Cross-section points are [up, depth]. */
+function sitesetShape(o, m){
+  const t = Math.tan(o.angle*Math.PI/360);
+  const flat = o.dir === "left" || o.dir === "right";
+  const sign = o.dir === "up" || o.dir === "left" ? 1 : -1;
+  let pts, closed = true;
+  if (o.item === "tray"){ pts = [[14,40],[-14,40],[-14,-40],[14,-40]]; closed = false; }
+  else if (o.item === "rect") pts = [[28,38],[-28,38],[-28,-38],[28,-38]];
+  else pts = Array.from({length:16}, (_,i) => [32*Math.cos(i*Math.PI/8), 32*Math.sin(i*Math.PI/8)]);
+  const inPlane = p => sign*(flat ? p[1] : p[0]);
+  const H = 2*Math.max(...pts.map(inPlane));
+  const rad = o.angle*Math.PI/180, rise = 100, leg = rise/Math.sin(rad);
+  const marks = leg + (m.straight ? 0 : H*t);
+  return { t, flat, sign, pts, closed, inPlane, H, rad, rise, leg, marks };
+}
+const sitesetXY = (s, up, depth) => [s + depth*0.6, -up - depth*0.45];
+
+function sitesetSvg(items, label){
+  const all = items.flatMap(i => i.p);
+  const xs = all.map(p => p[0]), ys = all.map(p => p[1]);
+  const x0 = Math.min(...xs) - 30, y0 = Math.min(...ys) - 30;
+  const w = Math.max(...xs) - x0 + 30, h = Math.max(...ys) - y0 + 24;
+  const at = p => p.map(q => q.map(x => x.toFixed(1)).join(",")).join(" ");
+  return `<svg viewBox="${x0} ${y0} ${w} ${h}" class="ss-3d" role="img" aria-label="${label}">${items.map(i =>
+    i.text ? `<text x="${i.p[0][0]}" y="${i.p[0][1]}" font-size="${i.size || 15}" font-weight="700" fill="${i.fill}" stroke="#fff" stroke-width="3" paint-order="stroke" text-anchor="middle">${i.text}</text>`
+    : i.line ? `<polyline points="${at(i.p)}" fill="none" stroke="${i.line}" stroke-width="${i.width}" stroke-linecap="round" ${i.dash ? 'stroke-dasharray="5 4"' : ""}/>`
+    : `<polygon points="${at(i.p)}" fill="${i.fill}" fill-opacity="${i.opacity}" stroke="${i.stroke}" stroke-width="1" stroke-linejoin="round"/>`).join("")}</svg>`;
+}
+const sitesetPoly = (p, fill, opacity = 1, stroke = "#14532d") => ({ p, fill, opacity, stroke });
+
+/* Faces of a tube following stations [s, move, lean], sorted far to near. */
+function sitesetTube(g, stations, opacity){
+  const place = (st, pt) => {
+    const p = g.inPlane(pt), s = st[0] + st[2]*p, move = g.sign*(st[1] + p);
+    return g.flat ? [s, pt[0], move] : [s, move, pt[1]];
+  };
+  const faces = [];
+  const edges = g.closed ? g.pts.length : g.pts.length - 1;
+  for (let k = 0; k < stations.length - 1; k++){
+    for (let e = 0; e < edges; e++){
+      const a = g.pts[e], b = g.pts[(e+1) % g.pts.length];
+      const q = [place(stations[k],a), place(stations[k+1],a), place(stations[k+1],b), place(stations[k],b)];
+      const mid = [(a[0]+b[0])/2, (a[1]+b[1])/2];
+      const fill = mid[0] > Math.abs(mid[1])*0.7 ? "#bbf7d0" : mid[1] < 0 ? "#4ade80" : "#86efac";
+      faces.push({ depth: q.reduce((n,v) => n + v[2] - v[1]*0.5, 0)/4, k, e,
+        item: sitesetPoly(q.map(v => sitesetXY(...v)), fill, opacity) });
+    }
+  }
+  return faces.sort((a,b) => b.depth - a.depth);
+}
+
+/* Picture 1: the straight length with what to cut marked on it. */
+function sitesetCutPicture(o, m){
+  const g = sitesetShape(o, m), c = [80, 80 + g.marks], end = c[1] + 80;
+  const vAt = i => !m.straight || (o.dir === "up" ? i === 0 : i === 1);
+  const halfW = (i, pt) => vAt(i) ? g.t*(i === 0 ? g.inPlane(pt) + g.H/2 : g.H/2 - g.inPlane(pt)) : 0;
+  const xy = (s, pt) => sitesetXY(s, pt[0], pt[1]);
+  const items = [];
+  sitesetTube(g, [[0,0,0],[end,0,0]], 0.6).forEach(face => {
+    items.push(face.item);
+    const a = g.pts[face.e], b = g.pts[(face.e+1) % g.pts.length];
+    c.forEach((at, i) => {
+      const hingeSide = i === 0 ? -g.H/2 : g.H/2;
+      const uncut = m.straight ? a[0] < 0 && b[0] < 0
+        : Math.abs(g.inPlane(a) - hingeSide) < 0.1 && Math.abs(g.inPlane(b) - hingeSide) < 0.1;
+      if (uncut) items.push({ p:[xy(at,a), xy(at,b)], line:"#1d4ed8", width:5 });
+      else if (vAt(i)) items.push(sitesetPoly([xy(at - halfW(i,a), a), xy(at + halfW(i,a), a), xy(at + halfW(i,b), b), xy(at - halfW(i,b), b)], "#ef4444", 0.65, "#991b1b"));
+      else items.push({ p:[xy(at,a), xy(at,b)], line:"#dc2626", width:4 });
+    });
+  });
+  if (o.item === "round" && !m.straight) c.forEach((at, i) => {
+    const pt = g.pts.reduce((x,y) => (i === 0 ? g.inPlane(y) < g.inPlane(x) : g.inPlane(y) > g.inPlane(x)) ? y : x);
+    const p = xy(at, pt);
+    items.push({ p:[p, [p[0]+0.1, p[1]]], line:"#1d4ed8", width:11 });
+  });
+  const top = Math.min(...items.flatMap(i => i.p.map(p => p[1])));
+  c.forEach((at, i) => items.push({ p:[[at + 14, top - 12]], text:"CUT " + (i+1), fill:"#b91c1c" }));
+  const base = Math.max(...items.flatMap(i => i.p.map(p => p[1]))) + 16;
+  items.push({ p:[[c[0], base], [c[1], base]], line:"#0f172a", width:1.5 });
+  c.forEach(at => items.push({ p:[[at, base-7], [at, base+7]], line:"#0f172a", width:1.5 }));
+  items.push({ p:[[(c[0]+c[1])/2, base + 20]], text: Math.round(m.marks) + " mm", fill:"#0f172a", size:18 });
+  return sitesetSvg(items, "Where to cut");
+}
+
+/* Picture 2: how it looks once bent, with the thing being avoided. */
+function sitesetDonePicture(o, m){
+  const g = sitesetShape(o, m);
+  const x1 = 80, x2 = x1 + g.leg*Math.cos(g.rad), end = x2 + 110;
+  const faces = sitesetTube(g, [[0,0,0],[x1,0,-g.t],[x2,g.rise,-g.t],[end,g.rise,0]], 1);
+  const back = -(g.H/2 + 14), front = back - 34;  // behind the raised leg, against the movement
+  const box = (s, move, q) => sitesetXY(...(g.flat ? [s, q, g.sign*move] : [s, g.sign*move, q]));
+  const s0 = x2 + 30, s1 = x2 + 80, lo = g.rise + back, hi = g.rise + front, q = 55;
+  const obstacle = [
+    [box(s0,lo,-q), box(s1,lo,-q), box(s1,lo,q), box(s0,lo,q)],
+    [box(s0,hi,-q), box(s1,hi,-q), box(s1,hi,q), box(s0,hi,q)],
+    [box(s0,lo,-q), box(s0,hi,-q), box(s0,hi,q), box(s0,lo,q)],
+    [box(s0,lo,-q), box(s1,lo,-q), box(s1,hi,-q), box(s0,hi,-q)]
+  ].map(p => sitesetPoly(p, "#cbd5e1", 0.9, "#475569"));
+  const tube = faces.map(f => f.item);
+  const items = o.dir === "down" || o.dir === "left" ? [...tube, ...obstacle] : [...obstacle, ...tube];
+  const name = g.flat ? "column / post" : "beam / steel";
+  const low = Math.max(...obstacle.flatMap(i => i.p.map(p => p[1])));
+  const high = Math.min(...obstacle.flatMap(i => i.p.map(p => p[1])));
+  items.push({ p:[[box(s0+25, (lo+hi)/2, 0)[0], o.dir === "down" ? high - 6 : low + 16]], text:name, fill:"#334155", size:13 });
+  return sitesetSvg(items, "Finished shape, " + o.dir);
 }
 
 function sitesetCuts(o, m){
   const mm = x => Math.round(x) + " mm";
-  const v = `<strong>V ${mm(m.vWidth)} wide</strong>, ${mm(m.vWidth/2)} each side of the mark`;
+  const v = `<strong>V ${mm(m.vWidth)} wide</strong> (${mm(m.vWidth/2)} each side of your mark)`;
   if (o.item === "tray" && m.straight){
-    const vText = `V in both side walls (${v}), point of the V at the base.`;
-    const sText = "Straight cut through both side walls. Bend on the base.";
+    const vText = `Cut a V out of <strong>both side walls</strong>: ${v}. The wide end is at the top edge, the point is at the base. <strong>Don't cut the base</strong>: it folds there.`;
+    const sText = "One straight cut down through <strong>both side walls</strong>. <strong>Don't cut the base</strong>: it folds there, and the cut opens up.";
     return o.dir === "up" ? [vText, sText] : [sText, vText];
   }
-  if (o.item === "tray"){
-    const other = o.dir === "left" ? "right" : "left";
-    return [`${o.dir} side wall and base: ${v}, down to nothing at the ${other} wall.`,
-            `${other} side wall and base: the same V, down to nothing at the ${o.dir} wall.`];
-  }
-  const opposite = { up:["top","bottom"], down:["bottom","top"], left:["left","right"], right:["right","left"] }[o.dir];
-  if (o.item === "rect"){
-    return opposite.map((face, i) =>
-      `Cut the ${face} face strip out and a V in both adjoining faces: ${v} at the ${face}, point at the ${opposite[1-i]}.`);
-  }
-  return [`Wedge out of the ${opposite[0]} of the duct, hinge line on the ${opposite[1]}.`,
-          `Wedge out of the ${opposite[1]}, hinge line on the ${opposite[0]} (turned half way round from cut 1).`];
+  const sides = { up:["top","bottom"], down:["bottom","top"], left:["left","right"], right:["right","left"] }[o.dir];
+  return [0,1].map(i => {
+    const inside = sides[i], outside = sides[1-i];
+    const leave = `<strong>Leave the ${outside} uncut</strong>: it is the outside of this bend and folds there.`;
+    if (o.item === "tray") return `Cut a V out of the base and the <strong>${inside}</strong> side wall (the inside of the bend): ${v} at the ${inside} wall, down to a point at the ${outside} wall. ${leave.replace(outside, outside + " wall")}`;
+    if (o.item === "rect") return `Cut the V on the <strong>${inside}</strong> face (the inside of the bend): ${v}. Cut a strip that wide right across the ${inside}, then a V down each of the two next faces. ${leave.replace(outside, outside + " face")}`;
+    return `Cut a wedge out, widest at the <strong>${inside}</strong> (the inside of the bend): ${v}, fading to nothing at the ${outside}. ${leave}`;
+  });
 }
 
 function sitesetChecks(o, m){
@@ -172,17 +255,20 @@ function calcSiteset(){
   const m = sitesetMaths(o);
   const cuts = sitesetCuts(o, m);
   let html = `<div class="offset-headline">${Math.round(m.marks)} mm</div>
-    <small class="muted">between the centre of cut 1 and cut 2, measured along the ${m.straight ? "base" : "outside face"} hinge line of cut 1.</small>
+    <small class="muted">between your two marks, measured along the side you leave uncut at cut 1.</small>
+    <h4>1. Cut the straight length</h4>${sitesetCutPicture(o, m)}
+    <p><span class="ss-key ss-red"></span>Red: cut this &nbsp; <span class="ss-key ss-blue"></span>Blue: leave uncut, it folds here</p>
+    <h4>2. Bend it</h4>${sitesetDonePicture(o, m)}
+    <small class="muted">Pictures show the idea and are not to scale.</small>
     <h4>Cut 1</h4>${cuts[0]}<h4>Cut 2 (${Math.round(m.marks)} mm further on)</h4>${cuts[1]}`;
   if (o.item === "round"){
     html += `<h4>Marking points for each wedge</h4>
-      <table class="ss-table"><tr><th>Round from hinge line, both ways</th><th>Mark each side of centre</th></tr>
+      <table class="ss-table"><tr><th>Round from the uncut spot, both ways</th><th>Mark each side of centre</th></tr>
       ${sitesetRoundPoints(o.dia, o.angle).map(p => `<tr><td>${Math.round(p.round)} mm</td><td>${Math.round(p.side)} mm</td></tr>`).join("")}</table>`;
-    if (m.twist) html += `<p>Up and across together: one set of ${Math.round(m.R)} mm, with the hinge line turned ${Math.round(m.twist)}° round the duct from the ${o.dir === "up" ? "bottom" : "top"}, away from the side you are moving to.</p>`;
+    if (m.twist) html += `<p>Up and across together: one set of ${Math.round(m.R)} mm, with the uncut spot turned ${Math.round(m.twist)}° round the duct from the ${o.dir === "up" ? "bottom" : "top"}, away from the side you are moving to.</p>`;
   }
   const checks = sitesetChecks(o, m);
   if (checks) html += `<h4>Fit check</h4>${checks}`;
-  html += sitesetDrawing(o, m);
   const safety = o.item === "tray"
     ? "Protect cut edges, fit couplers or splice plates at each cut and keep earth continuity."
     : "NEVER alter fire-rated or smoke ductwork on site. Stiffen and seal every cut joint.";
@@ -216,7 +302,7 @@ function sitesetOrderSheet(){
   sheet.id = "printSheet";
   sheet.innerHTML = `<h1>Ductwork order drawing</h1>
     <table>${rows.map(([k,val]) => `<tr><th>${k}</th><td>${sitesetEsc(val || "To be confirmed")}</td></tr>`).join("")}</table>
-    ${sitesetDrawing(o, m).replace(/CUT 1/g, "BEND 1").replace(/CUT 2/g, "BEND 2").replace(/two cuts [0-9]+ mm apart/, "two bends")}
+    ${sitesetDonePicture(o, m)}
     <p><strong>Site dimensions to be confirmed before manufacture.</strong> Not to scale.</p>
     <p>Checked by: ______________________ &nbsp; Date: ____________</p>`;
   document.body.appendChild(sheet);
