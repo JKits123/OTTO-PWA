@@ -1,9 +1,10 @@
-const CACHE_NAME = "otto-cache-v23";
+const CACHE_NAME = "otto-cache-v24";
 const FILES_TO_CACHE = [
   "./",
   "./index.html",
   "./style.css",
   "./app.js",
+  "./siteset.js",
   "./explanations.js",
   "./manifest.json",
   "./icon-192.png",

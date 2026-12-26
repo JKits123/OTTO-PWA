@@ -178,6 +178,7 @@ const TOOLS = {
   steam:     { title: "Steam Coil Estimator",      html: steamHTML,      calc: calcSteam },
   dxcoil:    { title: "DX Coil Sizer",             html: dxcoilHTML,     calc: calcDxCoil },
   offset:    { title: "Duct Offset Calculator",    html: offsetHTML,     calc: calcOffset, init: offsetInit },
+  siteset:   { title: "Site Sets — Cut Marks",     html: sitesetHTML,    calc: calcSiteset, init: sitesetInit },
   refcycle:  { title: "Superheat / Subcool",       html: refcycleHTML,   calc: calcRefCycle },
   fgas:      { title: "F-Gas / CO₂e",              html: fgasHTML,       calc: calcFgas },
   refsat:    { title: "Refrigerant Saturation",    html: refsatHTML,     calc: calcRefSat },

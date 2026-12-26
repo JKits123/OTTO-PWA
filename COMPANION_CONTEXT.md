@@ -237,3 +237,6 @@ None. No references to VIGIL, SENTINEL, AEGIS, ORCHID, THERMIS, PLATO, or HERMES
 - Face area at a chosen velocity (2.5 m/s default) and an existing coil's face velocity check; nearest standard unit size; warnings for evaporating temp not below off-coil air, above on-coil dew point, impossible off-coil moisture.
 - Verified vs CoolProp humid-air + refrigerant calc within 0.3% (500 l/s, 27 °C/47% -> 13 °C: 11.75 kW; R32 45.7 g/s). Cache v22 -> v23. Commit 1a32e07, GitHub Pages build success.
 - Noted, not changed: the existing Superheat tool's SAT table (bar abs, +1 bar) reads about 0.3 K off at 8 bar g from its 10 K table steps.
+
+## 2026-12-26 (Code) — Site Sets (cut marks), on branch, not yet live
+New tool `siteset.js` (Building → Site Sets): cut marks for stepping cable tray, rectangular or round duct up/down/left/right, drawing, fit/flange check, printable fabricator order sheet (duct only). The older Duct Offset Calculator is unchanged. Tray up/down: marks = R/sin A (both bends hinge on the base). All others are two V cuts hinged on opposite faces: marks = R/sin A + H·tan(A/2). Test: `node siteset.test.js`. Cache bumped to v24. To do at go-live: add one known answer to the OTTO check in orpheus-root `ARGUS/static_checks/check_static_tools.mjs`. orpheus_backlog 855f8544.

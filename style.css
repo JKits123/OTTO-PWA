@@ -660,3 +660,20 @@ footer{
   .ds-tab{font-size:11px;padding:8px 4px}
   .offset-angle-grid{grid-template-columns:repeat(2,1fr)}
 }
+
+/* Site Sets */
+.field[hidden],.ss-order[hidden]{display:none}
+.ss-order{margin-top:12px}
+.ss-order summary{font-weight:700;cursor:pointer;padding:8px 0}
+.ss-print{width:100%;padding:12px;border:0;border-radius:12px;background:var(--green);color:#fff;font-weight:700}
+.ss-table{width:100%;border-collapse:collapse;font-size:13px}
+.ss-table th,.ss-table td{border:1px solid var(--line);padding:5px;text-align:left}
+#printSheet{display:none}
+@media print{
+  body>*:not(#printSheet){display:none!important}
+  #printSheet{display:block;padding:8mm;color:#000}
+  #printSheet h1{font-size:20px}
+  #printSheet table{width:100%;border-collapse:collapse}
+  #printSheet th,#printSheet td{border:1px solid #000;padding:5px;text-align:left;font-size:13px}
+  #printSheet svg{width:100%;max-height:90mm}
+}
